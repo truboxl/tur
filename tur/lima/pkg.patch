@@ -1,0 +1,51 @@
+--- a/pkg/driver/qemu/qemu.go
++++ b/pkg/driver/qemu/qemu.go
+@@ -466,7 +466,7 @@ func audioDevice() string {
+ 	switch runtime.GOOS {
+ 	case "darwin":
+ 		return "coreaudio"
+-	case "linux":
++	case "linux", "android":
+ 		return "pa" // pulseaudio
+ 	case "windows":
+ 		return "dsound"
+@@ -1281,7 +1281,7 @@ func Accel(arch limatype.Arch) string {
+ 				return "tcg"
+ 			}
+ 			return "hvf"
+-		case "linux":
++		case "linux", "android":
+ 			if _, err := os.Stat("/dev/kvm"); err != nil {
+ 				logrus.WithError(err).Warn("/dev/kvm is not available. Disabling KVM. Expect very poor performance.")
+ 				return "tcg"
+@@ -1477,7 +1477,7 @@ func hasHostCPU(qemuVersion *semver.Version) bool {
+ 			return false
+ 		}
+ 		return true
+-	case "linux":
++	case "linux", "android":
+ 		return true
+ 	case "windows":
+ 		// Should have been 11.1.0, but it contained a regression when running in nested virt
+--- a/pkg/instance/start.go
++++ b/pkg/instance/start.go
+@@ -43,7 +43,7 @@ import (
+ 
+ // DefaultWatchHostAgentEventsTimeout is the duration to wait for the instance
+ // to be running before timing out.
+-const DefaultWatchHostAgentEventsTimeout = 10 * time.Minute
++const DefaultWatchHostAgentEventsTimeout = 1000 * time.Minute
+ 
+ // Since the initial boot of Windows usually takes longer than DefaultWatchHostAgentEventsTimeout,
+ // use a windows-specific default timeout duration.
+--- a/pkg/sshutil/sshutil.go
++++ b/pkg/sshutil/sshutil.go
+@@ -792,7 +792,7 @@ func detectValidPublicKey(content string) bool {
+ 
+ func detectAESAcceleration() bool {
+ 	if !cpu.Initialized {
+-		if runtime.GOOS == "linux" && runtime.GOARCH == "arm64" {
++		if (runtime.GOOS == "linux" || runtime.GOOS == "android") && runtime.GOARCH == "arm64" {
+ 			// cpu.Initialized seems to always be false, even when the cpu.ARM64 struct is filled out
+ 			// it is only being set by readARM64Registers, but not by readHWCAP or readLinuxProcCPUInfo
+ 			return cpu.ARM64.HasAES
