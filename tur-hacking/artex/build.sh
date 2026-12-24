@@ -30,7 +30,7 @@ termux_step_make_install() {
 	cp -f start.sh "dist/artex-${target}/start.sh"
 	sed \
 		-e "s|\"port\":.*|\"port\": 5432,|" \
-		-e "s|\"skill_dir\":.*|\"skill_dir\": "${TERMUX_PREFIX}/lib/artex/skills",|" \"
+		-e "s|\"skill_dir\":.*|\"skill_dir\": \"${TERMUX_PREFIX}/lib/artex/skills\",|" \
 		config.example.json > "dist/artex-${target}/config.json"
 
 	rm -fr "${TERMUX_PREFIX}/lib/artex"
