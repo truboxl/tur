@@ -1,0 +1,100 @@
+--- a/build.sh
++++ b/build.sh
+@@ -134,7 +134,14 @@ else
+   if [ "${ARTEX_SKIP_NPM_CI:-0}" != "1" ]; then
+     (cd web && npm ci --ignore-scripts)
+   fi
++  case "${ARTEX_TARGETS}" in
++  *"android"*)
++  (cd web && npm run build:webpack)
++  ;;
++  *)
+   (cd web && npm run build:static)
++  ;;
++  esac
+   info "Syncing frontend assets to server/webui/dist"
+   mkdir -p server/webui/dist
+   rsync -a --delete web/out/ server/webui/dist/
+@@ -219,7 +226,7 @@ build_target() {
+   goos="${target%%/*}"
+   goarch="${target##*/}"
+   case "$goos" in
+-    linux|darwin|windows) ;;
++    android|linux|darwin|windows) ;;
+     *) die "unsupported OS: $goos (supported: linux, darwin, windows)" ;;
+   esac
+ 
+@@ -236,7 +243,7 @@ build_target() {
+   LDFLAGS="-s -w -buildid= -X main.version=${ARTEX_BUILD_VERSION}"
+   [ -n "${ARTEX_REVISION:-}" ] && LDFLAGS="${LDFLAGS} -X main.revision=${ARTEX_REVISION}"
+   GOSUMDB="$ARTEX_GOSUMDB" \
+-  CGO_ENABLED=0 \
++  CGO_ENABLED="${CGO_ENABLED:-0}" \
+   GOOS="$goos" \
+   GOARCH="$goarch" \
+   go build \
+@@ -245,6 +252,15 @@ build_target() {
+     -ldflags "${LDFLAGS}" \
+     -o "$output" \
+     ./cmd/artex
++  GOSUMDB="$ARTEX_GOSUMDB" \
++  CGO_ENABLED="${CGO_ENABLED:-0}" \
++  GOOS="$goos" \
++  GOARCH="$goarch" \
++  go build \
++    -trimpath \
++    -ldflags "${LDFLAGS}" \
++    -o "${output%/*}/artex-runner" \
++    ./cmd/artex-runner
+ 
+   compress_binary "$output" "$goos"
+   if command -v file >/dev/null 2>&1; then file "$output"; fi
+--- a/enrich/enrich.go
++++ b/enrich/enrich.go
+@@ -40,15 +40,15 @@ import (
+ // egress boundary: an operator who proxies target traffic still exposes target
+ // names to whatever resolver this setting selects.
+ //
+-//	unset     use the deployment's own resolvers (/etc/resolv.conf)
++//	unset     use the deployment's own resolvers (@TERMUX_PREFIX@/etc/resolv.conf)
+ //	off       disable DNS enrichment entirely (fail closed)
+ //	list      comma-separated IP, IP:port or host:port entries
+ //
+-// No public resolvers are hardcoded: a host without /etc/resolv.conf and without
++// No public resolvers are hardcoded: a host without @TERMUX_PREFIX@/etc/resolv.conf and without
+ // this setting keeps enrichment disabled.
+ const dnsResolversEnv = "ARTEX_DNS_RESOLVERS"
+ 
+-const resolvConfPath = "/etc/resolv.conf"
++const resolvConfPath = "@TERMUX_PREFIX@/etc/resolv.conf"
+ 
+ type jobKind int
+ 
+@@ -173,7 +173,7 @@ func New(as *db.AssetStore, proxy func() string, workers int) *Engine {
+ }
+ 
+ // newResolver builds the DNS client from an explicit resolver setting. An empty
+-// setting falls back to the deployment's /etc/resolv.conf; anything else that
++// setting falls back to the deployment's @TERMUX_PREFIX@/etc/resolv.conf; anything else that
+ // does not yield a usable resolver leaves DNS disabled and logs why, so
+ // enrichment never silently sends target names to a public resolver.
+ func newResolver(setting string, readFile func(string) ([]byte, error)) *dnsx.DNSX {
+@@ -186,7 +186,7 @@ func newResolver(setting string, readFile func(string) ([]byte, error)) *dnsx.DN
+ 		slog.Warn("[enrich] DNS enrichment disabled: invalid "+dnsResolversEnv, "err", err)
+ 		return nil
+ 	case len(resolvers) == 0:
+-		slog.Warn("[enrich] DNS enrichment disabled: no resolver configured; set " + dnsResolversEnv + " or provide /etc/resolv.conf")
++		slog.Warn("[enrich] DNS enrichment disabled: no resolver configured; set " + dnsResolversEnv + " or provide @TERMUX_PREFIX@/etc/resolv.conf")
+ 		return nil
+ 	}
+ 	resolv, err := dnsx.New(dnsx.Options{
+--- a/web/package.json
++++ b/web/package.json
+@@ -6,6 +6,7 @@
+     "dev": "next dev",
+     "build": "next build",
+     "build:static": "NEXT_EXPORT=1 next build",
++    "build:webpack": "NEXT_EXPORT=1 next build --webpack",
+     "start": "next start",
+     "lint": "biome lint",
+     "format": "biome format --write",
